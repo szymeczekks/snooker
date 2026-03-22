@@ -3,8 +3,8 @@ import * as cheerio from 'cheerio';
 const SEASON = '2025-2026';
 const BASE_URL = 'https://cuetracker.net';
 
-export async function scrapePlayer(slug) {
-  const url = `${BASE_URL}/players/${slug}/season/${SEASON}?status=professional`;
+export async function scrapePlayer(slug, season = SEASON) {
+  const url = `${BASE_URL}/players/${slug}/season/${season}?status=professional`;
   console.log(`Scrapuję zawodnika: ${slug}`);
 
   const res = await fetch(url, {
@@ -77,29 +77,38 @@ export async function scrapePlayer(slug) {
 
   // ─── 1. Matches & Frames ─────────────────────────────────────────────────
   const matchesFrames = {};
+  const allScripts = $('script').map((_, el) => $(el).html() || '').get().join('\n');
 
-  const matchesText = $('.col-md-6').first().text();
-  const matchesPlayed = matchesText.match(/Played:\s*(\d+)/)?.[1];
-  const matchesWon = matchesText.match(/Won:\s*(\d+)\s*\(([0-9.]+)%\)/);
-  const matchesLost = matchesText.match(/Lost:\s*(\d+)\s*\(([0-9.]+)%\)/);
-  const matchesDrawn = matchesText.match(/Drawn:\s*(\d+)\s*\(([0-9.]+)%\)/);
+  // Matches z Chart.js: data: ["18",8,"0"] → Won, Lost, Drawn
+  const matchChartMatch = allScripts.match(
+    /getElementById\(['"]matches['"]\)[\s\S]{0,500}?data\s*:\s*\[\s*["']?(\d+)["']?\s*,\s*["']?(\d+)["']?\s*,?\s*["']?(\d*)["']?\s*\]/
+  );
+
+  const mWon = matchChartMatch ? parseInt(matchChartMatch[1]) : 0;
+  const mLost = matchChartMatch ? parseInt(matchChartMatch[2]) : 0;
+  const mDrawn = matchChartMatch?.[3] ? parseInt(matchChartMatch[3]) : 0;
+  const mPlayed = mWon + mLost + mDrawn;
 
   matchesFrames.matches = {
-    played: parseInt(matchesPlayed) || 0,
-    won: { value: parseInt(matchesWon?.[1]) || 0, pct: parseFloat(matchesWon?.[2]) || 0 },
-    lost: { value: parseInt(matchesLost?.[1]) || 0, pct: parseFloat(matchesLost?.[2]) || 0 },
-    drawn: { value: parseInt(matchesDrawn?.[1]) || 0, pct: parseFloat(matchesDrawn?.[2]) || 0 },
+    played: mPlayed,
+    won: { value: mWon, pct: mPlayed > 0 ? Math.round((mWon / mPlayed) * 10000) / 100 : 0 },
+    lost: { value: mLost, pct: mPlayed > 0 ? Math.round((mLost / mPlayed) * 10000) / 100 : 0 },
+    drawn: { value: mDrawn, pct: mPlayed > 0 ? Math.round((mDrawn / mPlayed) * 10000) / 100 : 0 },
   };
 
-  const framesText = $('.col-md-6').last().text();
-  const framesPlayed = framesText.match(/Played:\s*(\d+)/)?.[1];
-  const framesWon = framesText.match(/Won:\s*(\d+)\s*\(([0-9.]+)%\)/);
-  const framesLost = framesText.match(/Lost:\s*(\d+)\s*\(([0-9.]+)%\)/);
+  // Frames z Chart.js: data: ["126",88] → Won, Lost
+  const frameChartMatch = allScripts.match(
+    /getElementById\(['"]frames['"]\)[\s\S]{0,500}?data\s*:\s*\[\s*["']?(\d+)["']?\s*,\s*["']?(\d+)["']?\s*\]/
+  );
+
+  const fWon = frameChartMatch ? parseInt(frameChartMatch[1]) : 0;
+  const fLost = frameChartMatch ? parseInt(frameChartMatch[2]) : 0;
+  const fPlayed = fWon + fLost;
 
   matchesFrames.frames = {
-    played: parseInt(framesPlayed) || 0,
-    won: { value: parseInt(framesWon?.[1]) || 0, pct: parseFloat(framesWon?.[2]) || 0 },
-    lost: { value: parseInt(framesLost?.[1]) || 0, pct: parseFloat(framesLost?.[2]) || 0 },
+    played: fPlayed,
+    won: { value: fWon, pct: fPlayed > 0 ? Math.round((fWon / fPlayed) * 10000) / 100 : 0 },
+    lost: { value: fLost, pct: fPlayed > 0 ? Math.round((fLost / fPlayed) * 10000) / 100 : 0 },
   };
 
   // ─── 2. Finishes ─────────────────────────────────────────────────────────
@@ -330,24 +339,22 @@ export async function scrapePlayer(slug) {
       $(el).text().includes('Points Scored')
     );
     const pointCols = pointRows.next('.col-md-9').find('.col-4');
-    const pointsFor = parseInt(clean($(pointCols[0]).text())) || null;
-    const pointsAgainst = parseInt(clean($(pointCols[1]).text())) || null;
+    const rawPointsP1 = parseInt(clean($(pointCols[0]).text())) || null;
+    const rawPointsP2 = parseInt(clean($(pointCols[1]).text())) || null;
 
     const avgRows = m.find('.col-md-3.grey').filter((_, el) =>
       $(el).text().includes('Avg. points')
     );
     const avgCols = avgRows.next('.col-md-9').find('.col-4');
-    const avgFor = parseFloat(clean($(avgCols[0]).text())) || null;
-    const avgAgainst = parseFloat(clean($(avgCols[1]).text())) || null;
+    const rawAvgP1 = parseFloat(clean($(avgCols[0]).text())) || null;
+    const rawAvgP2 = parseFloat(clean($(avgCols[1]).text())) || null;
 
     const breakRows = m.find('.col-md-3.grey').filter((_, el) =>
       $(el).text().includes('50+ Breaks')
     );
     const breakCols = breakRows.next('.col-md-9').find('.col-4');
-    const breaks50plus = {
-      player1: clean($(breakCols[0]).text()) || null,
-      player2: clean($(breakCols[1]).text()) || null,
-    };
+    const rawBreaksP1 = clean($(breakCols[0]).text()) || null;
+    const rawBreaksP2 = clean($(breakCols[1]).text()) || null;
 
     const slugName = slug.replace(/-/g, ' ').toLowerCase();
     const p1IsPlayer = p1Name?.toLowerCase().includes(slugName.split(' ')[0]);
@@ -364,20 +371,25 @@ export async function scrapePlayer(slug) {
       playedOn,
       frameScores,
       matchProgress,
-      pointsFor,
-      pointsAgainst,
-      avgPointsFor: avgFor,
-      avgPointsAgainst: avgAgainst,
-      breaks50plus,
+      // Zawsze z perspektywy scrapowanego zawodnika
+      pointsFor: p1IsPlayer ? rawPointsP1 : rawPointsP2,
+      pointsAgainst: p1IsPlayer ? rawPointsP2 : rawPointsP1,
+      avgPointsFor: p1IsPlayer ? rawAvgP1 : rawAvgP2,
+      avgPointsAgainst: p1IsPlayer ? rawAvgP2 : rawAvgP1,
+      breaks50plus: {
+        player1: p1IsPlayer ? rawBreaksP1 : rawBreaksP2,  // zawsze nasz zawodnik
+        player2: p1IsPlayer ? rawBreaksP2 : rawBreaksP1,  // zawsze przeciwnik
+      },
     });
   });
 
   return {
     slug,
     name,
-    season: SEASON,
+    season,
     scrapedAt: new Date().toISOString(),
-    ...matchesFrames,
+    matchRecord: matchesFrames.matches,
+    frames: matchesFrames.frames,
     finishes,
     matchStats,
     matchLengths,

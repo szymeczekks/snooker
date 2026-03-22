@@ -1,3 +1,5 @@
+import { PLAYERS_MAP } from './playersMap.js'
+
 export function isFresh(scrapedAt, ttl) {
   if (!scrapedAt) return false;
   return Date.now() - new Date(scrapedAt).getTime() < ttl;
@@ -12,50 +14,54 @@ export function orderSlugs(slugA, slugB) {
 }
 
 // ─── NORMALIZACJA NAZWY ────────────────────────────────────────────────────────
-//
-// Problem: ELO używa nazw jak "Mark J Williams", cuetracker slugów jak "mark-williams".
-// Rozwiązanie: normalizujemy OBIE strony do wspólnego formatu porównawczego.
-//
-// Kroki normalizacji:
-// 1. Lowercase
-// 2. Usuń apostrofy (O'Sullivan → osullivan)
-// 3. Usuń inicjały środkowe (Mark J Williams → mark williams, Ali J → ali)
-// 4. Usuń znaki specjalne
-// 5. Usuń nadmiarowe spacje
-//
-// Przykłady:
-//   "Mark J Williams"      → "mark williams"
-//   "Ronnie O'Sullivan"    → "ronnie osullivan"
-//   "Thepchaiya Un-Nooh"   → "thepchaiya unnooh"
-//   "Joe O'Connor"         → "joe oconnor"
-//
-// Klucz ze sluga cuetrackera:
-//   slugToNormalized("mark-j-williams")  → "mark williams"   ✓ match
-//   slugToNormalized("ronnie-osullivan") → "ronnie osullivan" ✓ match
+// Używana przez: scrapeElo (zapis do DB) + db.service (odczyt ELO po normalized_name)
 
 export function normalizePlayerName(name) {
   return name
     .toLowerCase()
-    .replace(/['\u2019\u0060]/g, '')          // apostrofy i backtick
-    .replace(/\b[a-z]\b\.?\s*/g, ' ')         // inicjały środkowe: "J ", "J. "
-    //.replace(/-/g, '')                         // łączniki (Un-Nooh → unnooh)
-    //.replace(/[^a-z\s]/g, '')                  // pozostałe znaki specjalne
+    .replace(/['\u2019\u0060]/g, '')
+    .replace(/\b[a-z]\b\.?\s*/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-/**
- * Zamienia slug cuetrackera na normalized_name do porównania z ELO.
- * "mark-j-williams" → "mark williams"
- * "ronnie-osullivan" → "ronnie osullivan"
- */
 export function slugToNormalized(slug) {
-  // Slug to już lowercase z myślnikami — traktujemy go jak nazwę
   const nameFromSlug = slug.replace(/-/g, ' ');
   return normalizePlayerName(nameFromSlug);
 }
 
-export function nameToSlug(name) {
-  const normalized = normalizePlayerName(name); 
-  return normalized.split(' ').join('-');
+// ─── VENUE ─────────────────────────────────────────────────────────────────────
+
+const VENUE_MAP = {
+  'welsh open': 'welsh-open',
+  'world championship': 'world-championship',
+  'uk championship': 'uk-championship',
+  'masters': 'masters',
+  'players championship': 'players-championship',
+  'world grand prix': 'world-grand-prix',
+  'german masters': 'german-masters',
+  'english open': 'english-open',
+  'scottish open': 'scottish-open',
+  'northern ireland open': 'northern-ireland-open',
+  'british open': 'british-open',
+  'champion of champions': 'champion-of-champions',
+  'international championship': 'international-championship',
+  'world open': 'world-open',
+};
+
+export function tournamentToVenueSlug(tournament) {
+  const key = tournament?.toLowerCase().trim();
+  return VENUE_MAP[key] ?? null;
+}
+
+// ─── PLAYER MAPPING ────────────────────────────────────────────────────────────
+// Mapuje nazwę gracza (z formularza/API) na slug CueTrackera z gotowej mapy.
+// Rzuca błąd gdy gracz nie istnieje — fail fast.
+
+export function mapNameToCueTrackerSlug(name) {
+  const entry = PLAYERS_MAP.find(p => p.snookerOrgName === name);
+  if (!entry) {
+    throw new Error(`Nie znaleziono gracza w PLAYERS_MAP: "${name}"`);
+  }
+  return entry.cueTrackerSlug;
 }
